@@ -68,7 +68,7 @@ function initialState(): PersistedState {
   return {
     authed: false,
     role: "gestor",
-    currentPlan: "performance",
+    currentPlan: "team",
     currentSellerId: "lucas",
     opportunities,
     followUps: buildFollowUps(opportunities),
@@ -219,8 +219,16 @@ function VyntraProviderInternal({ children }: { children: ReactNode }) {
         if (currentSellerId === "vitor") currentSellerId = "bruno";
         if (currentSellerId === "gabriel") currentSellerId = "felipe";
 
+        const legacyPlan: Record<string, PlanTier> = {
+          essencial: "start",
+          performance: "team",
+          enterprise: "premium",
+        };
+        const currentPlan = legacyPlan[parsed.currentPlan] ?? parsed.currentPlan ?? "team";
+
         setState({
           ...parsed,
+          currentPlan,
           currentSellerId,
           role: parsed.role ?? "gestor",
           opportunities: parsed.opportunities.map((opportunity, index) => {

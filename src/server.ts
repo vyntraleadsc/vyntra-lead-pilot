@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { handleBillingApiRequest } from "./lib/vyntra/billing/api-router";
 import { handleWebhookApiRequest } from "./lib/vyntra/api-router";
 
 type ServerEntry = {
@@ -51,6 +52,11 @@ export default {
       const webhookResponse = await handleWebhookApiRequest(request);
       if (webhookResponse) {
         return webhookResponse;
+      }
+
+      const billingResponse = await handleBillingApiRequest(request);
+      if (billingResponse) {
+        return billingResponse;
       }
 
       const handler = await getServerEntry();

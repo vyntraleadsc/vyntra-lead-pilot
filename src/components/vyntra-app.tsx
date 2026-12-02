@@ -66,6 +66,8 @@ import {
 import { IntegrationsPage, IntegrationLogsPage } from "./vyntra-integrations";
 import { AdCampaignPage } from "./vyntra-ad-campaign";
 import { PlansPage } from "./vyntra-plans";
+import { MerchantPanel } from "./vyntra-merchant-panel";
+import { PLAN_DEFINITIONS, formatPriceBRL } from "../lib/vyntra/billing/plans";
 import {
   Area,
   AreaChart,
@@ -147,11 +149,13 @@ type View =
   | "qualification"
   | "impact"
   | "plans"
+  | "merchant"
+  | "creatives"
   | "integrations"
   | "integration-logs"
   | "settings";
 
-const NAV: Array<{ id: View; label: string; icon: typeof LayoutDashboard }> = [
+const NAV: Array<{ id: View; label: string; icon: typeof LayoutDashboard; comingSoon?: boolean }> = [
   { id: "overview", label: "Visão geral", icon: LayoutDashboard },
   { id: "opportunities", label: "Oportunidades", icon: Target },
   { id: "followups", label: "Follow-ups", icon: CalendarClock },
@@ -161,8 +165,10 @@ const NAV: Array<{ id: View; label: string; icon: typeof LayoutDashboard }> = [
   { id: "distribution", label: "Distribuição", icon: RouteIcon },
   { id: "insights", label: "Insights", icon: Sparkles },
   { id: "impact", label: "Impacto comercial", icon: CircleDollarSign },
+  { id: "creatives", label: "Criativos", icon: Sparkles, comingSoon: true },
   { id: "team", label: "Gestão de equipe", icon: UsersRound },
   { id: "plans", label: "Planos", icon: Trophy },
+  { id: "merchant", label: "Meu plano e uso", icon: Gauge },
   { id: "integrations", label: "Integrações", icon: Webhook },
   { id: "integration-logs", label: "Logs de integração", icon: Terminal },
   { id: "settings", label: "Configurações", icon: Settings },
@@ -944,7 +950,7 @@ function Login() {
 }
 
 function Workspace() {
-  const { role, currentPlan = "performance" } = useVyntra();
+  const { role, currentPlan = "team" } = useVyntra();
   const [view, setView] = useState<View>("overview");
   const [mobileNav, setMobileNav] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -967,6 +973,7 @@ function Workspace() {
       "followups",
       "proposals",
       "plans",
+      "merchant",
     ];
     const allowedInPerformance: View[] = [
       ...allowedInEssencial,
@@ -978,9 +985,9 @@ function Workspace() {
       "team",
     ];
 
-    if (currentPlan === "essencial" && !allowedInEssencial.includes(view)) {
+    if (currentPlan === "start" && !allowedInEssencial.includes(view)) {
       setView("overview");
-    } else if (currentPlan === "performance" && !allowedInPerformance.includes(view)) {
+    } else if (currentPlan === "team" && !allowedInPerformance.includes(view)) {
       setView("overview");
     }
   }, [currentPlan, view, role]);
@@ -1097,7 +1104,7 @@ function Sidebar({
     setCurrentSellerId,
     sellers,
     sellerById,
-    currentPlan = "performance",
+    currentPlan = "team",
     setCurrentPlan,
   } = useVyntra();
   const currentSeller = sellerById(currentSellerId || "lucas") ?? sellers[0]!;
@@ -1117,9 +1124,9 @@ function Sidebar({
     // PERFORMANCE: Tudo do Essencial + Qualificação, Campanhas no WhatsApp, Distribuição, Insights, Impacto Comercial e Gestão de equipe
     // ENTERPRISE: Tudo do Performance + Integrações, Logs de integração e Configurações
     return NAV.filter((item) => {
-      if (item.id === "plans") return true;
+      if (item.id === "plans" || item.id === "merchant" || item.id === "creatives") return true;
 
-      if (currentPlan === "essencial") {
+      if (currentPlan === "start") {
         return (
           item.id === "overview" ||
           item.id === "opportunities" ||
@@ -1128,7 +1135,7 @@ function Sidebar({
         );
       }
 
-      if (currentPlan === "performance") {
+      if (currentPlan === "team") {
         return (
           item.id === "overview" ||
           item.id === "opportunities" ||
@@ -1170,9 +1177,9 @@ function Sidebar({
             <span
               className={cn(
                 "rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase",
-                currentPlan === "essencial"
+                currentPlan === "start"
                   ? "bg-secondary text-muted-foreground border border-border"
-                  : currentPlan === "performance"
+                  : currentPlan === "team"
                     ? "bg-primary/20 text-primary border border-primary/30"
                     : "bg-amber-500/20 text-amber-300 border border-amber-500/30",
               )}
@@ -1185,6 +1192,21 @@ function Sidebar({
           {navItems.map((item) => {
             const I = item.icon;
             const active = view === item.id;
+            if (item.comingSoon) {
+              return (
+                <div
+                  key={item.id}
+                  aria-disabled="true"
+                  className="flex h-10 w-full cursor-not-allowed items-center gap-2 rounded-md px-3 text-muted-foreground/60 select-none"
+                >
+                  <I className="size-[17px]" />
+                  <span className="flex-1 text-sm">{item.label}</span>
+                  <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary">
+                    Em breve
+                  </span>
+                </div>
+              );
+            }
             return (
               <Button
                 key={item.id}
@@ -1222,17 +1244,17 @@ function Sidebar({
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-foreground capitalize">
-                {currentPlan || "performance"}
+                {currentPlan || "team"}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   const nextPlan: PlanTier =
-                    currentPlan === "essencial"
-                      ? "performance"
-                      : currentPlan === "performance"
-                        ? "enterprise"
-                        : "essencial";
+                    currentPlan === "start"
+                      ? "team"
+                      : currentPlan === "team"
+                        ? "premium"
+                        : "start";
                   setCurrentPlan(nextPlan);
                 }}
                 className="text-[10px] font-bold text-primary bg-primary/15 hover:bg-primary/25 px-2 py-0.5 rounded transition-colors"
@@ -1384,7 +1406,7 @@ function Topbar({
     markAllNotificationsRead,
     role,
     currentSellerId,
-    currentPlan = "performance",
+    currentPlan = "team",
     setCurrentPlan,
   } = useVyntra();
   const [demoMenuOpen, setDemoMenuOpen] = useState(false);
@@ -1472,9 +1494,9 @@ function Topbar({
                 Alternar Plano da Demonstração
               </div>
               <div className="space-y-1">
-                {(["essencial", "performance", "enterprise"] as const).map((p) => {
+                {(["start", "team", "premium"] as const).map((p) => {
                   const isSelected = currentPlan === p;
-                  const priceLabel = p === "essencial" ? "R$ 797" : p === "performance" ? "R$ 1.197" : "R$ 1.997";
+                  const priceLabel = formatPriceBRL(PLAN_DEFINITIONS[p].priceCents);
                   return (
                     <button
                       key={p}
@@ -1631,6 +1653,7 @@ function ManagerView({
   if (view === "qualification") return <Qualification />;
   if (view === "impact") return <Impact />;
   if (view === "plans") return <PlansPage setView={setView} />;
+  if (view === "merchant") return <MerchantPanel />;
   if (view === "integrations")
     return (
       <IntegrationsPage
@@ -1732,7 +1755,7 @@ function Overview({
     document.body.scrollTop = 0;
   }, []);
 
-  const { opportunities, followUps, now, currentPlan = "performance" } = useVyntra();
+  const { opportunities, followUps, now, currentPlan = "team" } = useVyntra();
   const hot = opportunities.filter((o) => o.score >= 80);
   const critical = hot.filter((o) => {
     const m = waitingMinutes(o, now);
@@ -1798,7 +1821,7 @@ function Overview({
 
           {/* Ações Rápidas Executivas */}
           <div className="flex flex-wrap items-center gap-2 pt-3 lg:pt-0 border-t border-border/40 lg:border-t-0">
-            {currentPlan !== "essencial" && (
+            {currentPlan !== "start" && (
               <>
                 <Button
                   variant="outline"

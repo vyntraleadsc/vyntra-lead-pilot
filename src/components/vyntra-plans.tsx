@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Award,
   BadgeCheck,
@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleDollarSign,
-  CreditCard,
   Crown,
   HelpCircle,
   Layers,
@@ -28,6 +27,14 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PLAN_DEFINITIONS, formatPriceBRL } from "@/lib/vyntra/billing/plans";
+
+interface PixCharge {
+  chargeId: string;
+  qrcodeBase64: string;
+  pixCopiaECola: string;
+  expiresAt: string | null;
+}
 
 interface PlanDetail {
   id: PlanTier;
@@ -50,8 +57,8 @@ interface PlanDetail {
 
 export const PLANS_DATA: PlanDetail[] = [
   {
-    id: "essencial",
-    name: "Essencial",
+    id: "start",
+    name: "Start",
     price: "R$ 797",
     priceValue: 797,
     period: "/mês",
@@ -84,8 +91,8 @@ export const PLANS_DATA: PlanDetail[] = [
     ],
   },
   {
-    id: "performance",
-    name: "Performance",
+    id: "team",
+    name: "Team",
     price: "R$ 1.197",
     priceValue: 1197,
     period: "/mês",
@@ -95,7 +102,7 @@ export const PLANS_DATA: PlanDetail[] = [
     description:
       "A operação comercial definitiva com inteligência ativa, distribuição por regras e métricas financeiras.",
     features: [
-      "Tudo do Essencial",
+      "Tudo do Start",
       "Qualificação",
       "Campanhas de anúncio no WhatsApp",
       "Distribuição",
@@ -107,44 +114,44 @@ export const PLANS_DATA: PlanDetail[] = [
     exclusiveFeatures: [
       {
         name: "Qualificação & Vyntra Score",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Quiz interativo de qualificação em 4 cliques e pontuação em tempo real",
       },
       {
         name: "Campanhas de Anúncio no WhatsApp",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Criação, disparo e gestão de campanhas com segmentação e inteligência",
       },
       {
         name: "Distribuição Inteligente",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Roteamento automático por perfil de vendedor, disponibilidade e carga",
       },
       {
         name: "Insights Comerciais",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Inteligência preditiva, horários de pico e gargalos de conversão",
       },
       {
         name: "Impacto Comercial & ROI",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Simulador financeiro de receita adicional e conversão",
       },
       {
         name: "Gestão de Equipe & Vendedores",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Monitoramento individual de vendedores, metas e tempo de resposta",
       },
       {
         name: "Automações Comerciais",
-        lockedIn: ["essencial"],
+        lockedIn: ["start"],
         description: "Ações automáticas e réguas de relacionamento programadas",
       },
     ],
   },
   {
-    id: "enterprise",
-    name: "Enterprise",
+    id: "premium",
+    name: "Premium",
     price: "R$ 1.997",
     priceValue: 1997,
     period: "/mês",
@@ -153,38 +160,38 @@ export const PLANS_DATA: PlanDetail[] = [
     description:
       "Governança corporativa, controle multiunidade, integrações completas e acompanhamento estratégico.",
     features: [
-      "Tudo do Performance",
+      "Tudo do Team",
       "Permissões avançadas",
       "Multiunidade",
       "Personalização avançada",
       "Administração avançada",
-      "Recursos exclusivos Enterprise",
-      "Todos os futuros recursos Enterprise",
+      "Recursos exclusivos Premium",
+      "Todos os futuros recursos Premium",
     ],
     exclusiveFeatures: [
       {
         name: "Multiunidade Total",
-        lockedIn: ["essencial", "performance"],
+        lockedIn: ["start", "team"],
         description: "Gestão integrada de matriz e filiais com visualização unificada",
       },
       {
         name: "Permissões Avançadas & RBAC",
-        lockedIn: ["essencial", "performance"],
+        lockedIn: ["start", "team"],
         description: "Controle granular por nível de cargo, departamento e unidade",
       },
       {
         name: "Personalização Avançada",
-        lockedIn: ["essencial", "performance"],
+        lockedIn: ["start", "team"],
         description: "Campos customizados, etapas sob medida e branding institucional",
       },
       {
         name: "Administração & Auditoria",
-        lockedIn: ["essencial", "performance"],
+        lockedIn: ["start", "team"],
         description: "Histórico completo de ações, logs de acesso e exportação executiva",
       },
       {
-        name: "Recursos Exclusivos Enterprise",
-        lockedIn: ["essencial", "performance"],
+        name: "Recursos Exclusivos Premium",
+        lockedIn: ["start", "team"],
         description: "Integrações via webhook, logs de telemetria e configurações completas",
       },
     ],
@@ -196,31 +203,28 @@ interface PlansPageProps {
 }
 
 export function PlansPage({ setView }: PlansPageProps) {
-  const { currentPlan = "performance", setCurrentPlan } = useVyntra();
+  const { currentPlan = "team", setCurrentPlan } = useVyntra();
   const [selectedPlanForContract, setSelectedPlanForContract] = useState<PlanDetail | null>(null);
   const [checkoutStep, setCheckoutStep] = useState<"initial" | "checkout" | "success" | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<"card" | "pix">("card");
+  const [customer, setCustomer] = useState({ name: "", email: "", document: "" });
+  const [pix, setPix] = useState<PixCharge | null>(null);
+  const [billingError, setBillingError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-
-  // Form mock
-  const [formData, setFormData] = useState({
-    name: "Ricardo Mendes Guimarães",
-    email: "diretoria@gruponovaserra.com.br",
-    phone: "(49) 99182-3400",
-    company: "Grupo Nova Serra Veículos Ltda",
-    cnpj: "82.491.204/0001-92",
-    city: "Nova Serra",
-    state: "SC",
-    cardNumber: "•••• •••• •••• 4289",
-    cardExp: "12/29",
-    cardCvv: "•••",
-    cardHolder: "RICARDO M GUIMARAES",
-  });
+  const [isChecking, setIsChecking] = useState(false);
 
   const activePlanConfig = (PLANS_DATA.find((p) => p.id === currentPlan) || PLANS_DATA[1]) as PlanDetail;
 
+  const closeCheckout = () => {
+    setCheckoutStep(null);
+    setSelectedPlanForContract(null);
+    setPix(null);
+    setBillingError(null);
+  };
+
   const handleStartContract = (plan: PlanDetail) => {
     setSelectedPlanForContract(plan);
+    setPix(null);
+    setBillingError(null);
     setCheckoutStep("initial");
   };
 
@@ -228,23 +232,67 @@ export function PlansPage({ setView }: PlansPageProps) {
     setCheckoutStep("checkout");
   };
 
-  const handleConfirmSubscription = () => {
+  const handleGeneratePix = async () => {
+    if (!selectedPlanForContract) return;
     setIsProcessing(true);
-    setTimeout(() => {
+    setBillingError(null);
+    try {
+      const res = await fetch("/api/billing/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId: selectedPlanForContract.id, customer }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error ?? "Não foi possível gerar o Pix.");
+      }
+      setPix({
+        chargeId: data.chargeId,
+        qrcodeBase64: data.qrcodeBase64,
+        pixCopiaECola: data.pixCopiaECola,
+        expiresAt: data.expiresAt,
+      });
+    } catch (err) {
+      setBillingError(err instanceof Error ? err.message : "Não foi possível gerar o Pix.");
+    } finally {
       setIsProcessing(false);
-      setCheckoutStep("success");
-    }, 1000);
+    }
   };
 
-  const handleFinishAndReturn = () => {
-    if (selectedPlanForContract) {
-      setCurrentPlan(selectedPlanForContract.id);
-      toast.success(
-        `Plano ${selectedPlanForContract.name.toUpperCase()} ativado no ambiente de demonstração!`,
-      );
-    }
-    setCheckoutStep(null);
-    setSelectedPlanForContract(null);
+  const checkPayment = useCallback(
+    async (silent: boolean) => {
+      if (!selectedPlanForContract) return;
+      setIsChecking(true);
+      try {
+        const res = await fetch("/api/billing/status");
+        const data = await res.json();
+        if (res.ok && data.subscription?.planPaid && data.plan?.id === selectedPlanForContract.id) {
+          setCurrentPlan(selectedPlanForContract.id);
+          setCheckoutStep("success");
+        } else if (!silent) {
+          toast.info("Pagamento ainda não confirmado. Tente novamente em instantes.");
+        }
+      } catch {
+        if (!silent) toast.error("Não foi possível verificar o pagamento.");
+      } finally {
+        setIsChecking(false);
+      }
+    },
+    [selectedPlanForContract, setCurrentPlan],
+  );
+
+  useEffect(() => {
+    if (checkoutStep !== "checkout" || !pix) return;
+    const timer = setInterval(() => {
+      void checkPayment(true);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [checkoutStep, pix, checkPayment]);
+
+  const handleCopyPix = async () => {
+    if (!pix) return;
+    await navigator.clipboard.writeText(pix.pixCopiaECola);
+    toast.success("Código Pix copiado.");
   };
 
   return (
@@ -377,9 +425,9 @@ export function PlansPage({ setView }: PlansPageProps) {
                         : "bg-secondary text-muted-foreground",
                     )}
                   >
-                    {plan.id === "essencial" && <Layers className="size-5" />}
-                    {plan.id === "performance" && <Zap className="size-5" />}
-                    {plan.id === "enterprise" && <Trophy className="size-5" />}
+                    {plan.id === "start" && <Layers className="size-5" />}
+                    {plan.id === "team" && <Zap className="size-5" />}
+                    {plan.id === "premium" && <Trophy className="size-5" />}
                   </div>
                 </div>
 
@@ -409,8 +457,8 @@ export function PlansPage({ setView }: PlansPageProps) {
                   <ul className="space-y-2">
                     {plan.features.map((feature, i) => {
                       const isEverythingFromPrevious =
-                        feature.startsWith("Tudo do Essencial") ||
-                        feature.startsWith("Tudo do Performance");
+                        feature.startsWith("Tudo do Start") ||
+                        feature.startsWith("Tudo do Team");
 
                       return (
                         <li key={i} className="flex items-center gap-2.5 text-xs sm:text-sm text-foreground/90">
@@ -515,7 +563,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Visão Geral & Oportunidades"
             description="Fila de atendimento de novos contatos e kanban de oportunidades."
-            planRequired="essencial"
+            planRequired="start"
             currentPlan={currentPlan}
           />
 
@@ -523,7 +571,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Follow-ups & Propostas Comerciais"
             description="Agendamento comercial de retorno, propostas com simulação e histórico de interações."
-            planRequired="essencial"
+            planRequired="start"
             currentPlan={currentPlan}
           />
 
@@ -531,7 +579,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Qualificação & Vyntra Score"
             description="Algoritmo de pontuação e quiz interativo de qualificação em 4 cliques."
-            planRequired="performance"
+            planRequired="team"
             currentPlan={currentPlan}
           />
 
@@ -539,7 +587,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Campanhas de Anúncio no WhatsApp"
             description="Criação, disparo e gestão de campanhas com segmentação e inteligência."
-            planRequired="performance"
+            planRequired="team"
             currentPlan={currentPlan}
           />
 
@@ -547,7 +595,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Distribuição Inteligente"
             description="Regras dinâmicas por carga horária, especialidade do vendedor e taxa de fechamento."
-            planRequired="performance"
+            planRequired="team"
             currentPlan={currentPlan}
           />
 
@@ -555,7 +603,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Insights Comerciais & Impacto"
             description="Inteligência preditiva, horários de pico, canais mais rentáveis e simulador financeiro."
-            planRequired="performance"
+            planRequired="team"
             currentPlan={currentPlan}
           />
 
@@ -563,7 +611,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Gestão de Equipe & Automações"
             description="Acompanhamento individual de cada vendedor, SLA, metas e regras automáticas."
-            planRequired="performance"
+            planRequired="team"
             currentPlan={currentPlan}
           />
 
@@ -571,7 +619,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Multiunidade & Integrações"
             description="Gestão unificada de matriz e filiais com webhooks de captação integrados."
-            planRequired="enterprise"
+            planRequired="premium"
             currentPlan={currentPlan}
           />
 
@@ -579,7 +627,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           <FeatureAccessCard
             title="Permissões, Auditoria & Configurações"
             description="Níveis hierárquicos de acesso, logs detalhados e suporte executivo prioritário."
-            planRequired="enterprise"
+            planRequired="premium"
             currentPlan={currentPlan}
           />
         </div>
@@ -595,7 +643,7 @@ export function PlansPage({ setView }: PlansPageProps) {
           </div>
           <div className="rounded-xl border border-border p-4 bg-secondary/30">
             <div className="font-semibold text-foreground mb-1">Posso migrar de plano depois?</div>
-            Sim, a mudança entre Essencial, Performance e Enterprise é imediata e os dados dos seus leads permanecem 100% preservados.
+            Sim, a mudança entre Start, Team e Premium é imediata e os dados dos seus leads permanecem 100% preservados.
           </div>
           <div className="rounded-xl border border-border p-4 bg-secondary/30">
             <div className="font-semibold text-foreground mb-1">Como funciona o modo demonstração?</div>
@@ -603,21 +651,18 @@ export function PlansPage({ setView }: PlansPageProps) {
           </div>
           <div className="rounded-xl border border-border p-4 bg-secondary/30">
             <div className="font-semibold text-foreground mb-1">O suporte inclui treinamento da equipe?</div>
-            Sim, a partir do plano Performance sua equipe de vendas recebe onboarding direcionado para acelerar o fechamento de propostas.
+            Sim, a partir do plano Team sua equipe de vendas recebe onboarding direcionado para acelerar o fechamento de propostas.
           </div>
         </div>
       </div>
 
-      {/* MODAL 1: ESCOLHER PLANO (PRÉ-CONTRATAÇÃO - REQUISITO 8) */}
+      {/* MODAL 1: RESUMO DA CONTRATAÇÃO */}
       {checkoutStep === "initial" && selectedPlanForContract && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="relative w-full max-w-lg rounded-2xl border border-border bg-card p-6 sm:p-7 shadow-2xl space-y-6">
             <button
               type="button"
-              onClick={() => {
-                setCheckoutStep(null);
-                setSelectedPlanForContract(null);
-              }}
+              onClick={closeCheckout}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <X className="size-5" />
@@ -626,13 +671,13 @@ export function PlansPage({ setView }: PlansPageProps) {
             <div>
               <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                 <Sparkles className="size-3.5" />
-                Simulação de Contratação
+                Contratação
               </div>
               <h3 className="mt-2 text-xl font-bold text-foreground">
                 Você escolheu o plano {selectedPlanForContract.name}
               </h3>
               <p className="mt-1 text-xs text-muted-foreground">
-                Revise os detalhes da assinatura antes de prosseguir para o checkout simulado.
+                Revise os detalhes da assinatura antes de gerar o Pix.
               </p>
             </div>
 
@@ -646,11 +691,11 @@ export function PlansPage({ setView }: PlansPageProps) {
               </div>
               <div className="text-xs text-muted-foreground flex items-center justify-between border-t border-border/50 pt-2">
                 <span>Modalidade de cobrança:</span>
-                <span className="font-semibold text-foreground">Assinatura mensal recorrente</span>
+                <span className="font-semibold text-foreground">Assinatura mensal via Pix</span>
               </div>
               <div className="text-xs text-muted-foreground flex items-center justify-between">
-                <span>Período de teste / Demonstração:</span>
-                <span className="font-semibold text-emerald-400">Ativação instantânea</span>
+                <span>Ativação:</span>
+                <span className="font-semibold text-emerald-400">Automática após o pagamento</span>
               </div>
             </div>
 
@@ -669,20 +714,10 @@ export function PlansPage({ setView }: PlansPageProps) {
             </div>
 
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
-              <Button
-                variant="outline"
-                className="w-full sm:w-1/3"
-                onClick={() => {
-                  setCheckoutStep(null);
-                  setSelectedPlanForContract(null);
-                }}
-              >
+              <Button variant="outline" className="w-full sm:w-1/3" onClick={closeCheckout}>
                 Cancelar
               </Button>
-              <Button
-                className="w-full sm:w-2/3 font-bold gap-2"
-                onClick={handleProceedToCheckout}
-              >
+              <Button className="w-full sm:w-2/3 font-bold gap-2" onClick={handleProceedToCheckout}>
                 Continuar
                 <ChevronRight className="size-4" />
               </Button>
@@ -691,256 +726,113 @@ export function PlansPage({ setView }: PlansPageProps) {
         </div>
       )}
 
-      {/* MODAL 2: CHECKOUT SIMULADO (REQUISITO 9) */}
+      {/* MODAL 2: PAGAMENTO VIA PIX */}
       {checkoutStep === "checkout" && selectedPlanForContract && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
-          <div className="relative w-full max-w-2xl rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-2xl space-y-6 my-8">
+          <div className="relative w-full max-w-lg rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-2xl space-y-6 my-8">
             <button
               type="button"
-              onClick={() => {
-                setCheckoutStep(null);
-                setSelectedPlanForContract(null);
-              }}
+              onClick={closeCheckout}
               className="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
               <X className="size-5" />
             </button>
 
-            {/* Cabeçalho do Checkout */}
-            <div className="border-b border-border pb-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                <ShieldCheck className="size-4 text-primary" />
-                Checkout Comercial Seguro — Demonstração Vyntra
-              </div>
-              <h2 className="text-xl sm:text-2xl font-bold text-foreground mt-1">
-                Finalizar Contratação do Plano {selectedPlanForContract.name}
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Preencha os dados abaixo para simular a ativação imediata do seu plano comercial.
+            <div>
+              <h3 className="text-xl font-bold text-foreground">Pagamento via Pix</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Plano {selectedPlanForContract.name} — {formatPriceBRL(PLAN_DEFINITIONS[selectedPlanForContract.id].priceCents)}/mês
               </p>
             </div>
 
-            {/* Resumo do Pedido */}
-            <div className="rounded-xl border border-border bg-secondary/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-muted-foreground uppercase font-semibold">
-                  Plano Selecionado
-                </div>
-                <div className="text-base font-bold text-foreground flex items-center gap-2">
-                  {selectedPlanForContract.name}
-                  <span className="rounded bg-primary/20 text-primary text-[10px] px-2 py-0.5 font-bold">
-                    Assinatura Mensal
-                  </span>
-                </div>
-              </div>
-              <div className="text-right sm:text-right">
-                <div className="text-xs text-muted-foreground">Valor mensal</div>
-                <div className="text-xl font-black text-foreground">
-                  {selectedPlanForContract.price}
-                  <span className="text-xs font-normal text-muted-foreground">/mês</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Formulário Simulado */}
-            <div className="space-y-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Dados da Concessionária / Empresa
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label className="text-xs">Nome do Responsável</Label>
+            {!pix ? (
+              <form
+                className="space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleGeneratePix();
+                }}
+              >
+                <div className="space-y-1.5">
+                  <Label htmlFor="billing-name">Nome completo</Label>
                   <Input
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="h-9 text-xs"
+                    id="billing-name"
+                    required
+                    value={customer.name}
+                    onChange={(e) => setCustomer({ ...customer, name: e.target.value })}
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">E-mail Comercial</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="billing-email">E-mail</Label>
                   <Input
+                    id="billing-email"
                     type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    className="h-9 text-xs"
+                    required
+                    value={customer.email}
+                    onChange={(e) => setCustomer({ ...customer, email: e.target.value })}
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">WhatsApp / Telefone</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="billing-document">CPF ou CNPJ</Label>
                   <Input
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="h-9 text-xs"
+                    id="billing-document"
+                    required
+                    value={customer.document}
+                    onChange={(e) => setCustomer({ ...customer, document: e.target.value })}
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">CNPJ da Empresa</Label>
-                  <Input
-                    value={formData.cnpj}
-                    onChange={(e) => setFormData({ ...formData, cnpj: e.target.value })}
-                    className="h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Forma de Pagamento Simulada */}
-              <div className="pt-2">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
-                  Forma de Pagamento Simulada
-                </div>
-                <div className="grid grid-cols-2 gap-3 mb-3">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod("card")}
-                    className={cn(
-                      "flex items-center justify-center gap-2 rounded-xl border p-3 text-xs font-bold transition-all",
-                      paymentMethod === "card"
-                        ? "border-primary bg-primary/10 text-primary shadow-sm ring-1 ring-primary/40"
-                        : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary",
-                    )}
-                  >
-                    <CreditCard className="size-4" />
-                    Cartão de Crédito
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod("pix")}
-                    className={cn(
-                      "flex items-center justify-center gap-2 rounded-xl border p-3 text-xs font-bold transition-all",
-                      paymentMethod === "pix"
-                        ? "border-emerald-500 bg-emerald-500/10 text-emerald-400 shadow-sm ring-1 ring-emerald-500/40"
-                        : "border-border bg-secondary/40 text-muted-foreground hover:bg-secondary",
-                    )}
-                  >
-                    <QrCode className="size-4" />
-                    Pix Instantâneo
-                  </button>
-                </div>
-
-                {paymentMethod === "card" ? (
-                  <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-3">
-                    <div className="space-y-1">
-                      <Label className="text-xs">Número do Cartão</Label>
-                      <Input
-                        value={formData.cardNumber}
-                        onChange={(e) => setFormData({ ...formData, cardNumber: e.target.value })}
-                        className="h-9 text-xs font-mono"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Validade</Label>
-                        <Input
-                          value={formData.cardExp}
-                          onChange={(e) => setFormData({ ...formData, cardExp: e.target.value })}
-                          className="h-9 text-xs font-mono"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">CVV</Label>
-                        <Input
-                          value={formData.cardCvv}
-                          onChange={(e) => setFormData({ ...formData, cardCvv: e.target.value })}
-                          className="h-9 text-xs font-mono"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-center space-y-2">
-                    <div className="mx-auto flex size-12 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
-                      <QrCode className="size-6" />
-                    </div>
-                    <div className="text-xs font-bold text-foreground">
-                      Chave Pix Dinâmica Simulada
-                    </div>
-                    <p className="text-[11px] text-muted-foreground max-w-sm mx-auto">
-                      Na contratação real, o QR Code de ativação é gerado com compensação automática em segundos.
-                    </p>
-                  </div>
+                {billingError && <p className="text-sm text-destructive">{billingError}</p>}
+                <Button type="submit" disabled={isProcessing} className="w-full font-bold gap-2">
+                  <QrCode className="size-4" />
+                  {isProcessing ? "Gerando Pix..." : "Gerar Pix"}
+                </Button>
+              </form>
+            ) : (
+              <div className="space-y-4 text-center">
+                <img
+                  src={
+                    pix.qrcodeBase64.startsWith("data:")
+                      ? pix.qrcodeBase64
+                      : `data:image/png;base64,${pix.qrcodeBase64}`
+                  }
+                  alt="QR Code Pix"
+                  className="mx-auto size-56 rounded-lg bg-white p-2"
+                />
+                <p className="break-all rounded-lg border border-border bg-secondary/40 p-3 text-xs text-muted-foreground">
+                  {pix.pixCopiaECola}
+                </p>
+                {pix.expiresAt && (
+                  <p className="text-xs text-muted-foreground">
+                    Válido até {new Date(pix.expiresAt).toLocaleString("pt-BR")}
+                  </p>
                 )}
+                <Button variant="outline" className="w-full gap-2" onClick={handleCopyPix}>
+                  Copiar código Pix
+                </Button>
+                <Button className="w-full font-bold gap-2" disabled={isChecking} onClick={() => void checkPayment(false)}>
+                  <RefreshCw className="size-4" />
+                  {isChecking ? "Verificando..." : "Já paguei"}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  A ativação acontece automaticamente quando o pagamento for confirmado.
+                </p>
               </div>
-
-              <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-amber-300 leading-relaxed">
-                Ambiente de demonstração comercial Vyntra. Nenhum valor real será cobrado e nenhuma informação confidencial é armazenada.
-              </div>
-            </div>
-
-            {/* Ações do Checkout */}
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-3 border-t border-border">
-              <Button
-                variant="ghost"
-                className="w-full sm:w-1/3 text-xs"
-                onClick={() => setCheckoutStep("initial")}
-                disabled={isProcessing}
-              >
-                Voltar
-              </Button>
-              <Button
-                className="w-full sm:w-2/3 font-bold gap-2 text-sm h-11"
-                onClick={handleConfirmSubscription}
-                disabled={isProcessing}
-              >
-                {isProcessing ? (
-                  <>
-                    <RefreshCw className="size-4 animate-spin" />
-                    Processando assinatura...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="size-4" />
-                    Confirmar assinatura ({selectedPlanForContract.price}/mês)
-                  </>
-                )}
-              </Button>
-            </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* MODAL 3: ASSINATURA REALIZADA COM SUCESSO (REQUISITO 9 & 10) */}
+      {/* MODAL 3: PAGAMENTO CONFIRMADO */}
       {checkoutStep === "success" && selectedPlanForContract && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-lg rounded-2xl border border-emerald-500/40 bg-card p-6 sm:p-8 shadow-2xl text-center space-y-6">
-            <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 ring-8 ring-emerald-500/10">
-              <Check className="size-8 stroke-[3]" />
-            </div>
-
-            <div className="space-y-2">
-              <h2 className="text-2xl font-black text-foreground">
-                Assinatura realizada com sucesso
-              </h2>
-              <p className="text-sm font-semibold text-emerald-400">
-                Seu plano Vyntra está pronto para uso.
-              </p>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-                A contratação simulada do plano{" "}
-                <strong className="text-foreground">{selectedPlanForContract.name}</strong> foi concluída com êxito. Todos os recursos deste nível agora estão habilitados no seu ambiente.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-border bg-secondary/50 p-4 text-left text-xs space-y-2">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Plano Ativado:</span>
-                <span className="font-bold text-foreground">{selectedPlanForContract.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Valor Mensal:</span>
-                <span className="font-bold text-foreground">{selectedPlanForContract.price}/mês</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Protocolo de Ativação:</span>
-                <span className="font-mono text-primary font-bold">
-                  VYN-SUB-{Math.floor(10000 + Math.random() * 89999)}
-                </span>
-              </div>
-            </div>
-
-            <Button
-              className="w-full font-bold text-sm h-11 bg-primary text-primary-foreground shadow-md hover:bg-primary/90"
-              onClick={handleFinishAndReturn}
-            >
-              Voltar para a plataforma
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 sm:p-8 shadow-2xl space-y-5 text-center">
+            <CheckCircle2 className="mx-auto size-12 text-emerald-400" />
+            <h3 className="text-xl font-bold text-foreground">Plano {selectedPlanForContract.name} ativado</h3>
+            <p className="text-sm text-muted-foreground">
+              Pagamento confirmado. Os limites do plano já valem para este período.
+            </p>
+            <Button className="w-full font-bold" onClick={closeCheckout}>
+              Concluir
             </Button>
           </div>
         </div>
@@ -962,18 +854,18 @@ function FeatureAccessCard({
   currentPlan: PlanTier;
 }) {
   const planWeights: Record<PlanTier, number> = {
-    essencial: 1,
-    performance: 2,
-    enterprise: 3,
+    start: 1,
+    team: 2,
+    premium: 3,
   };
 
   const isUnlocked = planWeights[currentPlan] >= planWeights[planRequired];
   const requiredPlanName =
-    planRequired === "performance"
-      ? "Performance"
-      : planRequired === "enterprise"
-        ? "Enterprise"
-        : "Essencial";
+    planRequired === "team"
+      ? "Team"
+      : planRequired === "premium"
+        ? "Premium"
+        : "Start";
 
   return (
     <div

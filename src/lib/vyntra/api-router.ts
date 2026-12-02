@@ -1,3 +1,4 @@
+import { checkUsageQuota, recordUsage } from "./billing/service";
 import {
   getCompany,
   toggleCompanyIntegration,
@@ -73,7 +74,22 @@ export async function handleWebhookApiRequest(request: Request): Promise<Respons
         );
       }
 
+      const quota = await checkUsageQuota(companyId, "leads");
+      if (!quota.allowed) {
+        return jsonResponse(
+          {
+            status: "rejected",
+            httpCode: 429,
+            message: "Limite mensal de leads do plano atingido.",
+          },
+          429,
+        );
+      }
+
       const result = await processLeadWebhook(companyId, body);
+      if (result.status === "success") {
+        await recordUsage(companyId, "leads");
+      }
       return jsonResponse(result, result.httpCode);
     }
 

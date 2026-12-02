@@ -1,3 +1,5 @@
+import type { BillingPlanId } from "./billing/plans";
+
 export type Temperature = "muito_quente" | "potencial" | "morno" | "baixo";
 
 export type Category = "0 km" | "Seminova";
@@ -164,5 +166,5 @@ export interface OpportunityFilters {
   status: string;
 }
 
-export type PlanTier = "essencial" | "performance" | "enterprise";
+export type PlanTier = BillingPlanId;
 
